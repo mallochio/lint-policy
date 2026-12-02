@@ -1,68 +1,179 @@
 # lint-policy
 
-Shared pre-commit policy hooks for agentic Python repositories. This repo is
-the single source of truth for the rules agents must follow. Each project
-references it at a pinned revision and keeps its own configuration and
-baseline.
+[![CI](https://github.com/mallochio/lint-policy/actions/workflows/ci.yml/badge.svg)](https://github.com/mallochio/lint-policy/actions/workflows/ci.yml)
+[![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](LICENSE)
+
+Deterministic pre-commit hooks for mistakes that coding agents repeat in
+Python. The rules reject explanatory comments, missing docstrings, oversized
+files and functions, bool-unsafe numeric guards, unregistered suppressions,
+imports below the top of a file, and hand-rolled idioms. Each check is a local
+AST or tokenizer pass; no model or network call is involved. Each hook scans
+the configured roots on every run, not only the staged files. The baseline
+checks are global. A committed baseline records existing debt. New violations
+fail, and stale entries force the baseline to shrink.
 
 ## Hooks
 
-| Hook id | Rule |
+| Hook | Rejects |
 |---|---|
-| `no-comments` | No `#` comments in Python. Docstrings only. Shebangs, encoding cookies, and registered tool directives are allowed. |
-| `require-docstrings` | Every module, class, and function in the source roots has a docstring. Tests are exempt by default. |
-| `line-limits` | Files stay below 300 lines. Functions stay below 30 lines excluding their docstrings. |
-| `numeric-guards` | A raising `isinstance(value, int)` guard must also exclude `bool`. |
-| `suppression-ratchet` | Every `noqa`, `type: ignore`, `pyright: ignore`, and `nosec` directive carries ` - reason: ...` and a baseline entry. |
-| `top-level-order` | Imports and module-level assignments belong at the top of the file. |
-| `reinvention-guard` | Hand-rolled counter, defaultdict, dict copy, `mktemp`, mean, and retry shapes are rejected with the replacement named. |
+| `no-comments` | Explanatory `#` comments. Docstrings only. Shebangs, encoding cookies, and tooling directives in `comments.allow` are allowed. |
+| `require-docstrings` | Modules, classes, and functions in source roots without a docstring. Tests are exempt by default. |
+| `line-limits` | Files at 300 lines or more, and functions at 30 lines or more excluding the docstring. |
+| `numeric-guards` | A raising `isinstance(value, int)` or `isinstance(value, (int, float))` guard that accepts `bool`. |
+| `suppression-ratchet` | A new `noqa`, `type: ignore`, `pyright: ignore`, `nosec`, or other configured directive without ` - reason: ...` or without a baseline entry. Baseline entries that no longer match also fail. |
+| `top-level-order` | Imports outside the top import region, and imports inside a function or class. Module-level assignments after the first class or function; assignments inside a `__main__` guard are exempt. |
+| `reinvention-guard` | Hand-rolled counter, `defaultdict`, dict-copy, `tempfile.mktemp`, mean, and retry shapes. The finding names the replacement. |
 
-All hooks run repository-wide on every commit and push. None of them inspect
-only the changed files, because the baseline checks are global.
+## Example: the suppression ratchet
 
-## Install in a repository
+A suppression is any directive in `comments.allow`: `noqa`, `type: ignore`,
+`pyright: ignore`, `nosec`, and the rest of the default list. By default, a new
+directive needs a reason and a baseline entry. With `suppression-ratchet`
+installed and this file at `src/app.py`, the hook rejects it:
 
-1. Add the hook block to `.pre-commit-config.yaml`:
+```python
+"""Config loading."""
 
-   ```yaml
-     - repo: https://github.com/mallochio/lint-policy
-       rev: v0.4.4
-       hooks:
-         - id: no-comments
-         - id: require-docstrings
-         - id: line-limits
-         - id: numeric-guards
-         - id: suppression-ratchet
-         - id: top-level-order
-         - id: reinvention-guard
+import json  # noqa: F401
+```
+
+```console
+$ pre-commit run suppression-ratchet --all-files
+lint policy | registered suppressions only...............................Failed
+- hook id: suppression-ratchet
+- exit code: 1
+
+suppressions: 1 violation(s)
+src/app.py:3: new suppression needs a reason: add ' - reason: <why>' and register it in the baseline
+```
+
+Add ` - reason: ...`, record the directive in the baseline, and commit the
+entry. The hook passes. Delete the suppressed line later and the entry becomes
+stale:
+
+```console
+$ pre-commit run suppression-ratchet --all-files
+lint policy | registered suppressions only...............................Failed
+- hook id: suppression-ratchet
+- exit code: 1
+
+error: suppressions: baseline entry is stale, remove it: src/app.py|noqa: f401 - reason: re-exported for callers
+suppressions: 1 violation(s)
+```
+
+Regenerate the baseline and commit the smaller file. The baseline cannot keep
+debt that the tree no longer has.
+
+## Core or Omakase
+
+Both presets point at the same hook repository and tag. The only difference is
+the list of hook ids; there is no separate package or extra install step.
+Both blocks and the failure output above were run at `v0.4.4` on Python 3.12.
+
+### Core
+
+Core runs two hooks: the suppression ratchet and the numeric guard.
+
+```yaml
+- repo: https://github.com/mallochio/lint-policy
+  rev: v0.4.4
+  hooks:
+    - id: suppression-ratchet
+    - id: numeric-guards
+```
+
+### Omakase
+
+Omakase runs all seven hooks.
+
+```yaml
+- repo: https://github.com/mallochio/lint-policy
+  rev: v0.4.4
+  hooks:
+    - id: no-comments
+    - id: require-docstrings
+    - id: line-limits
+    - id: numeric-guards
+    - id: suppression-ratchet
+    - id: top-level-order
+    - id: reinvention-guard
+```
+
+## Install
+
+Requires Python 3.12 or newer. `pre-commit` creates hook environments with the
+default `python3`; if that interpreter is older, set
+`default_language_version: {python: python3.12}` and put Python 3.12 on
+`PATH`.
+
+1. Add one preset to `.pre-commit-config.yaml`.
+
+2. Install the commit hook:
+
+   ```bash
+   pre-commit install
    ```
 
-2. Configure roots when they are not `src`, `scripts`, and `tests`. Put the
-   table in `pyproject.toml`, or in a standalone `.lintpolicy.toml` with the
-   same keys at top level:
+   Add `pre-commit install --hook-type pre-push` to run the same hooks on
+   push.
+
+3. Set roots when they are not `src`, `scripts`, and `tests`. Put the table in
+   `pyproject.toml`, or in a standalone `.lintpolicy.toml` with the same keys
+   at top level:
 
    ```toml
    [tool.lintpolicy]
-   source-roots = ["foundation-gemini/src"]
-   test-roots = ["foundation-gemini/src/tests"]
+   source-roots = ["services/api/src"]
+   test-roots = ["services/api/tests"]
    ```
 
-3. Record the current debt once:
+4. Record the current tree:
 
    ```bash
-   uvx --from git+https://github.com/mallochio/lint-policy lintpolicy-baseline --write
+   uvx --from git+https://github.com/mallochio/lint-policy@v0.4.4 lintpolicy-baseline --write
    ```
 
-4. Run the hooks:
+   The command writes every baselined tool section, including hooks a Core
+   config does not run. The same baseline works if you move to Omakase. Commit
+   the baseline with the hook block.
+
+5. Run the hooks:
 
    ```bash
-   uv run pre-commit run --all-files
+   pre-commit run --all-files
    ```
 
-5. Add the policy block to `AGENTS.md`, from `docs/AGENTS-snippet.md`.
+   A first Omakase run still fails on any explanatory comment; the baseline
+   never covers them.
 
-See `docs/rollout.md` for the migration plan for repositories with existing
-debt and for CI access to the private hook repo.
+6. Add the policy block to `AGENTS.md` from
+   [`docs/AGENTS-snippet.md`](docs/AGENTS-snippet.md).
+
+For a repository with existing debt, see
+[`docs/rollout.md`](docs/rollout.md).
+
+## Baseline ratchet
+
+The baseline records existing debt for every hook except `no-comments`, so a
+repository can adopt those rules without a cleanup first. It is a JSON file at
+`.lintpolicy-baseline.json` by default.
+
+- A violation that is not in the baseline fails.
+- A violation that grows past its baseline value fails.
+- A baseline entry that no longer matches anything fails as stale. This is
+  what forces the baseline to shrink after a cleanup.
+- `lintpolicy-baseline --check` fails when the committed baseline differs from
+  the tree. It compares the whole file, including sections for hooks a Core
+  config does not run.
+- Explanatory comments are never recorded. A non-empty `comments` section in
+  the baseline fails until it is removed.
+- `line-limits` baseline values are measurements, not counts: the file line
+  count and the function line count.
+
+The baseline key for a suppression includes the file, the normalized directive
+text, and an occurrence suffix when the same directive appears more than once.
+The reason is part of the key, so rewriting a reason creates a new entry and
+leaves the old one stale.
 
 ## Configuration reference
 
@@ -72,7 +183,7 @@ debt and for CI access to the private hook repo.
 | `test-roots` | `["tests"]` | Test roots. |
 | `baseline` | `.lintpolicy-baseline.json` | Baseline file name, relative to the repo root. |
 | `comments.roots` | source + test | Roots scanned by `no-comments`. |
-| `comments.allow` | `noqa`, `type: ignore`, `pyright: ignore`, `pragma: no cover`, `fmt:`, `ruff:`, `nosec` | Directive prefixes allowed as hash comments. |
+| `comments.allow` | `noqa`, `type: ignore`, `pyright: ignore`, `pragma: no cover`, `fmt:`, `ruff:`, `nosec` | Directive prefixes allowed as hash comments. The suppression hook also collects them. |
 | `docstrings.roots` | source | Roots scanned by `require-docstrings`. |
 | `<tool>.exclude` | `[]` | fnmatch patterns against repo-relative paths, for example `["**/tests/**", "**/test_*.py"]` to keep tests out of the docstring check. |
 | `limits.roots` | source + test | Roots scanned by `line-limits`. |
@@ -84,49 +195,34 @@ debt and for CI access to the private hook repo.
 | `reinvention.roots` | source + test | Roots scanned by `reinvention-guard`. |
 | `numeric.roots` | source | Roots scanned by `numeric-guards`. |
 
-Every section accepts a `roots` key that replaces the default. Examples live
-in `templates/lintpolicy.toml`.
+Every section accepts a `roots` key that replaces the default. All sections
+also accept `exclude`. Examples live in
+[`templates/lintpolicy.toml`](templates/lintpolicy.toml).
 
-## Baseline ratchet
+## Rule details
 
-The baseline records existing debt, so new violations fail immediately while
-old ones do not block unrelated work. Explanatory comments are never
-recorded: every prose `#` comment fails, and a non-empty `comments` section
-in the baseline fails until it is removed.
-
-- A violation that is not in the baseline fails.
-- A violation that grows past its baseline value fails.
-- A baseline entry that no longer matches anything fails as stale. This is
-  what forces the baseline to shrink: after a cleanup, run
-  `lintpolicy-baseline --write` and commit the smaller file.
-- `lintpolicy-baseline --check` fails when the committed baseline differs
-  from the tree, which is useful in CI.
-
-Baseline values for `line-limits` are measurements, not counts: the file line
-count and the function line count. They ratchet the same way.
-
-## Counting rules
+### Counting
 
 - A file fails at 300 lines or more. File length is the number of physical
   lines.
 - A function fails at 30 lines or more, counted from the `def` line to the
   last line of the body, minus its docstring lines. Decorators are not
   counted.
-- Docstring and comment text do not count against a function, because
-  comments are banned and docstrings are excluded by design.
+- Only docstring lines are subtracted. Prose comments are rejected by
+  `no-comments`; directive comments still count toward the length.
 
-## Ordering rules
+### Ordering
 
 The import region of a file covers its docstring, imports, import fallback
-blocks (`try`/`except` and conditional blocks whose bodies hold only
-imports), `if TYPE_CHECKING:` blocks, and an `__all__` assignment. An import
-outside that region, or any import inside a function or class, fails.
+blocks (`try`/`except` and conditional blocks whose bodies hold only imports),
+`if TYPE_CHECKING:` blocks, and an `__all__` assignment. An import outside that
+region, or any import inside a function or class, fails.
 
-A module-level assignment after the first class or function definition
-fails. Assignments inside a `__main__` guard are exempt, because that block
-is the program entry point.
+A module-level assignment after the first class or function definition fails.
+Assignments inside a `__main__` guard are exempt, because that block is the
+program entry point.
 
-## Reinvention rules
+### Reinvention
 
 `reinvention-guard` flags shapes that agents rewrite by hand and names the
 library replacement:
@@ -136,27 +232,32 @@ library replacement:
 - `for k, v in src.items(): dst[k] = v` -> `dst.update(src)`
 - `tempfile.mktemp` -> `NamedTemporaryFile`, `TemporaryDirectory`, or `mkstemp`
 - `sum(values) / len(values)` -> `statistics.fmean`
-- `time.sleep` inside an `except` in a loop -> `tenacity`, `backoff`, or the repo helper
+- `time.sleep` inside an `except` in a loop -> `tenacity`, `backoff`, or the
+  repo helper
 
 Algorithm-level duplication of a library cannot be detected syntactically.
-Cover that case with the `AGENTS.md` rule and review. The Ruff families
-`FURB`, `PTH`, `SIM`, `C4`, `PERF`, `DTZ`, and `PIE` catch many further
-reinvented idioms; see `templates/pyproject-fragment.toml`.
+Cover that case with the `AGENTS.md` rule and review.
 
-## Companion checks
+## Optional companions
 
-`templates/` holds the recommended pieces for a target repository:
+The seven hooks do not run Ruff, complexity, or import-boundary checks. Those
+are separate tools, configured in the target repository:
 
-- `pre-commit-block.yaml`: the hook block to paste.
-- `lintpolicy.toml`: annotated configuration example.
-- `pyproject-fragment.toml`: ruff with Google-style docstring rules, complexipy, pytest, and coverage settings. Docstring presence stays with the `require-docstrings` hook; ruff covers the style of the docstrings that exist.
-- `ci-parity.sh`: scoped pre-commit script for the pre-push stage.
-- `ruff_new_code.sh`: changed-line Ruff gate using ondivi.
-- `docvet-block.yaml`: docstring freshness hook block.
-- `design-gates-block.yaml`: `complexipy` and `import-linter` hook block.
-- `importlinter-fragment.toml`: example layer and independence contracts.
-- `AGENTS-snippet.md`: the policy block to paste into `AGENTS.md`.
-- `docs/tooling.md`: survey of off-the-shelf tools and what to adopt.
+- Ruff: style, docstring style, and the `FURB`, `PTH`, `SIM`, `C4`, `PERF`,
+  `DTZ`, and `PIE` idiom families. See
+  [`templates/pyproject-fragment.toml`](templates/pyproject-fragment.toml).
+- complexipy: cognitive complexity per function. See
+  [`templates/design-gates-block.yaml`](templates/design-gates-block.yaml).
+- import-linter: layer and independence contracts. See
+  [`templates/importlinter-fragment.toml`](templates/importlinter-fragment.toml).
+- docvet: docstring freshness. See
+  [`templates/docvet-block.yaml`](templates/docvet-block.yaml).
+- ondivi: changed-line Ruff gate. See
+  [`templates/ruff_new_code.sh`](templates/ruff_new_code.sh).
+
+[`templates/ci-parity.sh`](templates/ci-parity.sh) runs pre-commit scoped to a
+branch or over all files for a pre-push stage. The comparison of these tools
+against the hooks is in [`docs/tooling.md`](docs/tooling.md).
 
 ## Development
 
@@ -164,4 +265,12 @@ reinvented idioms; see `templates/pyproject-fragment.toml`.
 just install
 just checks
 just tests
+just baseline-check
 ```
+
+The repository runs all seven hooks on itself. `just checks` also runs Ruff,
+complexipy, and import-linter.
+
+## License
+
+MIT. See [LICENSE](LICENSE).

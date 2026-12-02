@@ -1,5 +1,11 @@
 # Changelog
 
+## Unreleased
+
+- Relicensed under MIT.
+- Rewrote the README with Core and Omakase presets and a verified
+  suppression-ratchet example.
+
 ## 0.4.4
 
 Explanatory `#` comments are never baselined.
