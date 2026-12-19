@@ -1,19 +1,23 @@
 """Require a docstring on every module, class, and function in source roots.
 
 Tests are out of scope by default because ``docstring_roots`` defaults to the
-source roots. ``@overload`` stubs and property setters and deleters are exempt,
+source roots. Other enabled languages need a doc comment instead, as
+``lintpolicy.polyglot.docs`` describes. ``@overload`` stubs and property setters and deleters are exempt,
 because a docstring on the implementation or getter covers them.
 """
 
 from __future__ import annotations
 
 import ast
+from itertools import chain
 from pathlib import Path
 
 from lintpolicy.baseline import Baseline, over_budget_keys, verify_counts
 from lintpolicy.config import Config, load_config
 from lintpolicy.discovery import iter_python_files, relative_path
-from lintpolicy.reporting import Finding, Scan, report
+from lintpolicy.polyglot.docs import doc_findings
+from lintpolicy.polyglot.sources import iter_sources
+from lintpolicy.reporting import Finding, Scan, report, tally
 from lintpolicy.structure import nested_blocks
 
 EXEMPT_DECORATORS = {"overload", "typing.overload"}
@@ -21,17 +25,14 @@ EXEMPT_DECORATOR_SUFFIXES = (".setter", ".deleter")
 
 
 def scan(config: Config) -> Scan:
-    """Return docstring findings and per-file counts."""
-    findings: list[Finding] = []
-    counts: dict[str, int] = {}
-    for path in iter_python_files(config.root, config.docstring_roots, config.docstring_exclude):
-        relative = relative_path(path, config.root)
-        file_findings = check_file(relative, path)
-        if not file_findings:
-            continue
-        findings.extend(file_findings)
-        counts[relative] = len(file_findings)
-    return Scan(tuple(findings), counts)
+    """Return docstring and doc comment findings and per-file counts."""
+    roots, exclude = config.docstring_roots, config.docstring_exclude
+    python = (
+        (relative_path(path, config.root), check_file(relative_path(path, config.root), path))
+        for path in iter_python_files(config.root, config.python_roots(roots), exclude)
+    )
+    others = ((source.relative, list(doc_findings(source))) for source in iter_sources(config, roots, exclude))
+    return tally(chain(python, others))
 
 
 def check_file(relative: str, path: Path) -> list[Finding]:

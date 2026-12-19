@@ -1,9 +1,10 @@
-"""Discover the Python files that policy checks apply to."""
+"""Discover the source files that policy checks apply to."""
 
 from __future__ import annotations
 
 from collections.abc import Iterator, Sequence
 from fnmatch import fnmatchcase
+from os import walk
 from pathlib import Path
 
 SKIP_DIR_NAMES: frozenset[str] = frozenset(
@@ -23,6 +24,22 @@ SKIP_DIR_NAMES: frozenset[str] = frozenset(
         "venv",
     }
 )
+EXTRA_SKIP_DIR_NAMES: frozenset[str] = frozenset(
+    {
+        ".build",
+        ".next",
+        ".nuxt",
+        ".output",
+        ".svelte-kit",
+        ".swiftpm",
+        ".turbo",
+        "Carthage",
+        "DerivedData",
+        "Pods",
+        "coverage",
+        "vendor",
+    }
+)
 
 
 def iter_python_files(root: Path, roots: Sequence[str], exclude: Sequence[str] = ()) -> Iterator[Path]:
@@ -39,6 +56,42 @@ def iter_python_files(root: Path, roots: Sequence[str], exclude: Sequence[str] =
             if _is_skipped(base, path) or _excluded(path, root, exclude):
                 continue
             yield path
+
+
+def iter_source_files(
+    root: Path,
+    roots: Sequence[str],
+    exclude: Sequence[str],
+    file_types: frozenset[str],
+) -> Iterator[Path]:
+    """Yield non-Python source files with the given suffixes or names under each root.
+
+    Dependency, build, and coverage directories of those ecosystems are
+    skipped in addition to the Python ones, and so are ``.min.js`` bundles.
+    """
+    seen: set[Path] = set()
+    for relative in roots:
+        base = root / relative
+        for path in _candidates(base):
+            if path not in seen and _is_source(path, file_types) and not _excluded(path, root, exclude):
+                seen.add(path)
+                yield path
+
+
+def _candidates(base: Path) -> Iterator[Path]:
+    """Return a root file, or the files under a root outside skipped directories."""
+    if base.is_file():
+        yield base
+        return
+    for directory, dirs, files in walk(base):
+        dirs[:] = sorted(set(dirs) - SKIP_DIR_NAMES - EXTRA_SKIP_DIR_NAMES)
+        yield from (Path(directory) / name for name in sorted(files))
+
+
+def _is_source(path: Path, file_types: frozenset[str]) -> bool:
+    """Return whether a path is a source file with a wanted suffix or name."""
+    matches = path.suffix.lower() in file_types or path.name in file_types
+    return matches and path.is_file() and not path.name.endswith(".min.js")
 
 
 def path_matches(relative: str, patterns: Sequence[str]) -> bool:

@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- Added opt-in policies for TypeScript, JavaScript, Go, Swift, Shell, and other
+  source and build formats. The optional parser bundle runs offline; Python
+  defaults and version 1 baselines stay unchanged.
 - Relicensed under MIT.
 - Rewrote the README with Core and Omakase presets and a verified
   suppression-ratchet example.

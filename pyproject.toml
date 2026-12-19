@@ -5,12 +5,15 @@ build-backend = "hatchling.build"
 [project]
 name = "lint-policy"
 version = "0.4.4"
-description = "Deterministic pre-commit hooks for recurring mistakes in agent-written Python."
+description = "Deterministic pre-commit hooks for recurring mistakes in agent-written code."
 readme = "README.md"
 requires-python = ">=3.12"
 license = "MIT"
 license-files = ["LICENSE"]
 dependencies = []
+
+[project.optional-dependencies]
+polyglot = ["tree-sitter>=0.25.2,<0.28", "tree-sitter-language-pack==0.13.0"]
 
 [project.scripts]
 lintpolicy-comments = "lintpolicy.check_comments:main"
@@ -66,7 +69,19 @@ type = "layers"
 layers = [
     "lintpolicy.make_baseline",
     "lintpolicy.check_comments | lintpolicy.check_docstrings | lintpolicy.check_limits | lintpolicy.check_reinvention | lintpolicy.check_suppressions | lintpolicy.check_toplevel | lintpolicy.numeric",
+    "lintpolicy.polyglot",
     "lintpolicy.baseline | lintpolicy.config | lintpolicy.directives | lintpolicy.discovery | lintpolicy.reinvention_rules | lintpolicy.reporting | lintpolicy.structure",
+    "lintpolicy.languages",
+]
+
+[[tool.importlinter.contracts]]
+name = "Polyglot policy sits above syntax tree readers"
+type = "layers"
+containers = ["lintpolicy.polyglot"]
+layers = [
+    "docs | ordering",
+    "comments | outline",
+    "sources",
 ]
 
 [tool.pytest.ini_options]

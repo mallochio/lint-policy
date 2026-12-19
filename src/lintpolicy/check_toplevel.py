@@ -7,33 +7,34 @@ import outside that region, or any import inside a function or class, fails.
 
 A module-level assignment that appears after the first class or function
 definition fails. Assignments nested in a ``__main__`` guard are exempt.
+Other enabled languages follow ``lintpolicy.polyglot.ordering``.
 """
 
 from __future__ import annotations
 
 import ast
 from collections.abc import Iterator, Sequence
+from itertools import chain
 from pathlib import Path
 
 from lintpolicy.baseline import Baseline, over_budget_keys, verify_counts
 from lintpolicy.config import Config, load_config
 from lintpolicy.discovery import iter_python_files, relative_path
-from lintpolicy.reporting import Finding, Scan, report
+from lintpolicy.polyglot.ordering import ordering_findings
+from lintpolicy.polyglot.sources import iter_sources
+from lintpolicy.reporting import Finding, Scan, report, tally
 from lintpolicy.structure import is_docstring, nested_blocks
 
 
 def scan(config: Config) -> Scan:
     """Return ordering findings and per-file counts."""
-    findings: list[Finding] = []
-    counts: dict[str, int] = {}
-    for path in iter_python_files(config.root, config.toplevel_roots, config.toplevel_exclude):
-        relative = relative_path(path, config.root)
-        file_findings = check_file(relative, path)
-        if not file_findings:
-            continue
-        findings.extend(file_findings)
-        counts[relative] = len(file_findings)
-    return Scan(tuple(findings), counts)
+    roots, exclude = config.toplevel_roots, config.toplevel_exclude
+    python = (
+        (relative_path(path, config.root), check_file(relative_path(path, config.root), path))
+        for path in iter_python_files(config.root, config.python_roots(roots), exclude)
+    )
+    others = ((source.relative, list(ordering_findings(source))) for source in iter_sources(config, roots, exclude))
+    return tally(chain(python, others))
 
 
 def check_file(relative: str, path: Path) -> list[Finding]:

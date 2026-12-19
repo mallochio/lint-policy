@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import sys
-from collections.abc import Sequence
+from collections.abc import Iterable, Sequence
 from dataclasses import dataclass, field
 
 
@@ -22,6 +22,17 @@ class Scan:
 
     findings: tuple[Finding, ...]
     counts: dict[str, int] = field(default_factory=dict)
+
+
+def tally(results: Iterable[tuple[str, Sequence[Finding]]]) -> Scan:
+    """Combine per-file findings into a scan with a count for each file that has any."""
+    findings: list[Finding] = []
+    counts: dict[str, int] = {}
+    for relative, file_findings in results:
+        if file_findings:
+            findings.extend(file_findings)
+            counts[relative] = len(file_findings)
+    return Scan(tuple(findings), counts)
 
 
 def report(tool: str, findings: Sequence[Finding], errors: Sequence[str]) -> int:

@@ -3,18 +3,22 @@
 A file fails when it has ``file-lines`` lines or more. A function fails when
 its span from the ``def`` line to the end of the body, excluding docstring
 lines, is ``function-lines`` lines or more. Decorators are not counted.
+In other enabled languages a function spans from its keyword or name to its
+closing brace; doc comments and attributes sit outside that span.
 """
 
 from __future__ import annotations
 
 import ast
-from collections.abc import Iterator
+from collections.abc import Iterable, Iterator
 from dataclasses import dataclass
 from pathlib import Path
 
 from lintpolicy.baseline import Baseline, over_budget_keys, verify_counts
 from lintpolicy.config import Config, load_config
 from lintpolicy.discovery import iter_python_files, relative_path
+from lintpolicy.polyglot.outline import function_spans as other_function_spans
+from lintpolicy.polyglot.sources import iter_sources
 from lintpolicy.reporting import Finding, Scan, report
 from lintpolicy.structure import is_docstring, nested_blocks
 
@@ -28,36 +32,50 @@ class FunctionSpan:
     length: int
 
 
+@dataclass(frozen=True)
+class Measured:
+    """One file's line count and function spans."""
+
+    relative: str
+    file_lines: int
+    spans: Iterable[FunctionSpan]
+
+
 def scan(config: Config) -> Scan:
     """Return limit findings and measurement counts."""
     findings: list[Finding] = []
     counts: dict[str, int] = {}
-    for path in iter_python_files(config.root, config.limit_roots, config.limit_exclude):
-        relative = relative_path(path, config.root)
-        _measure_file(relative, path, config, findings, counts)
+    roots, exclude = config.limit_roots, config.limit_exclude
+    for path in iter_python_files(config.root, config.python_roots(roots), exclude):
+        measured = _measure_python(relative_path(path, config.root), path)
+        if measured is not None:
+            _record(measured, config, findings, counts)
+    for source in iter_sources(config, roots, exclude):
+        spans = (FunctionSpan(*span) for span in other_function_spans(source))
+        file_lines = len(source.raw.splitlines())
+        _record(Measured(source.relative, file_lines, spans), config, findings, counts)
     return Scan(tuple(findings), counts)
 
 
-def _measure_file(
-    relative: str,
-    path: Path,
-    config: Config,
-    findings: list[Finding],
-    counts: dict[str, int],
-) -> None:
-    """Measure one file and record its violations."""
+def _measure_python(relative: str, path: Path) -> Measured | None:
+    """Measure one Python file, or return None when it does not parse."""
     try:
         source = path.read_text(encoding="utf-8")
         tree = ast.parse(source, filename=str(path))
     except (SyntaxError, UnicodeDecodeError, OSError):
-        return
-    file_lines = len(source.splitlines())
+        return None
+    return Measured(relative, len(source.splitlines()), function_spans(tree))
+
+
+def _record(measured: Measured, config: Config, findings: list[Finding], counts: dict[str, int]) -> None:
+    """Record the file and function measurements at or over the limits."""
+    relative, file_lines = measured.relative, measured.file_lines
     if file_lines >= config.file_line_limit:
         counts[f"file:{relative}"] = file_lines
         message = f"file has {file_lines} lines; the limit is {config.file_line_limit}"
         findings.append(Finding(relative, 1, message))
     seen: dict[str, int] = {}
-    for span in function_spans(tree):
+    for span in measured.spans:
         if span.length < config.function_line_limit:
             continue
         key = _unique_key(relative, span.qualname, seen)

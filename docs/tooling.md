@@ -95,6 +95,6 @@ No off-the-shelf package found for:
 ## Pattern engines
 
 `semgrep` and `ast-grep` express custom rules as YAML patterns in many
-languages, with agent-oriented rule-writing support. They are the right move
-if the custom rule set grows past a handful or must cover TypeScript. They are
-heavier than the stdlib-only hooks here, so they stay a future option.
+languages. The optional polyglot hooks use Tree-sitter grammar trees directly
+to reuse the Python hooks' scanning and baseline behavior without introducing
+a separate pattern engine. See [language coverage](languages.md).

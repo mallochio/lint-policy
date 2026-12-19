@@ -3,14 +3,17 @@
 Configuration lives in ``pyproject.toml`` under ``[tool.lintpolicy]`` or in a
 standalone ``.lintpolicy.toml`` with the same keys at top level. Every key is
 optional; defaults target a standard ``src``/``scripts``/``tests`` layout.
+``languages`` defaults to Python only, so other languages are opt-in.
 """
 
 from __future__ import annotations
 
 import tomllib
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
+
+from lintpolicy.languages import KNOWN_LANGUAGES
 
 DEFAULT_ALLOWED_DIRECTIVES: tuple[str, ...] = (
     "noqa",
@@ -26,6 +29,7 @@ DEFAULT_TEST_ROOTS: tuple[str, ...] = ("tests",)
 DEFAULT_BASELINE_NAME = ".lintpolicy-baseline.json"
 DEFAULT_FILE_LINES = 300
 DEFAULT_FUNCTION_LINES = 30
+DEFAULT_LANGUAGES: tuple[str, ...] = ("python",)
 
 
 @dataclass(frozen=True)
@@ -54,6 +58,13 @@ class Config:
     reinvention_exclude: tuple[str, ...]
     numeric_roots: tuple[str, ...]
     numeric_exclude: tuple[str, ...]
+    languages: tuple[str, ...] = DEFAULT_LANGUAGES
+    comment_directives: dict[str, tuple[str, ...]] = field(default_factory=dict)
+    suppression_directives: dict[str, tuple[str, ...]] = field(default_factory=dict)
+
+    def python_roots(self, roots: tuple[str, ...]) -> tuple[str, ...]:
+        """Return the roots to scan for Python files, or none when Python is off."""
+        return roots if "python" in self.languages else ()
 
 
 def load_config(start: Path | None = None) -> Config:
@@ -90,7 +101,31 @@ def _assemble(root: Path, table: dict[str, Any]) -> Config:
         reinvention_exclude=_string_tuple(reinvention, "exclude", ()),
         numeric_roots=tuple(_roots(numeric, source)),
         numeric_exclude=_string_tuple(numeric, "exclude", ()),
+        **_language_settings(table, comments, suppressions),
     )
+
+
+def _language_settings(table: dict[str, Any], comments: dict[str, Any], suppressions: dict[str, Any]) -> dict:
+    """Return the enabled languages and the per-language directive overrides."""
+    raw = table.get("languages", list(DEFAULT_LANGUAGES))
+    if not isinstance(raw, list) or not all(isinstance(item, str) for item in raw):
+        raise ValueError('lintpolicy: languages must be an array of names, for example ["python", "go"]')
+    languages = KNOWN_LANGUAGES if raw == ["all"] else tuple(raw)
+    unknown = sorted(set(languages) - set(KNOWN_LANGUAGES))
+    if unknown:
+        known = ", ".join(KNOWN_LANGUAGES)
+        raise ValueError(f"lintpolicy: unknown language {', '.join(unknown)}; choose from {known}")
+    return {
+        "languages": languages,
+        "comment_directives": _directive_table(comments),
+        "suppression_directives": _directive_table(suppressions),
+    }
+
+
+def _directive_table(section: dict[str, Any]) -> dict[str, tuple[str, ...]]:
+    """Return the ``directives`` sub-table as language name to directive prefixes."""
+    table = _section(section, "directives")
+    return {str(name): tuple(str(item) for item in value) for name, value in table.items()}
 
 
 def _seven_sections(table: dict[str, Any]) -> tuple[dict[str, Any], ...]:

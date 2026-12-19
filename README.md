@@ -3,11 +3,12 @@
 [![CI](https://github.com/mallochio/lint-policy/actions/workflows/ci.yml/badge.svg)](https://github.com/mallochio/lint-policy/actions/workflows/ci.yml)
 [![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](LICENSE)
 
-Deterministic pre-commit hooks for mistakes that coding agents repeat in
-Python. The rules reject explanatory comments, missing docstrings, oversized
+Deterministic pre-commit hooks for mistakes that coding agents repeat in code.
+Python is the default; [other languages opt in](#enable-other-languages).
+The rules reject explanatory comments, missing documentation, oversized
 files and functions, bool-unsafe numeric guards, unregistered suppressions,
-imports below the top of a file, and hand-rolled idioms. Each check is a local
-AST or tokenizer pass; no model or network call is involved. Each hook scans
+imports below the top of a file, and hand-rolled idioms. Checks parse source
+locally, with no model or network calls. Each hook scans
 the configured roots on every run, not only the staged files. The baseline
 checks are global. A committed baseline records existing debt. New violations
 fail, and stale entries force the baseline to shrink.
@@ -23,6 +24,44 @@ fail, and stale entries force the baseline to shrink.
 | `suppression-ratchet` | A new `noqa`, `type: ignore`, `pyright: ignore`, `nosec`, or other configured directive without ` - reason: ...` or without a baseline entry. Baseline entries that no longer match also fail. |
 | `top-level-order` | Imports outside the top import region, and imports inside a function or class. Module-level assignments after the first class or function; assignments inside a `__main__` guard are exempt. |
 | `reinvention-guard` | Hand-rolled counter, `defaultdict`, dict-copy, `tempfile.mktemp`, mean, and retry shapes. The finding names the replacement. |
+
+## Enable other languages
+
+Set `languages` in `.lintpolicy.toml` (or under `[tool.lintpolicy]` in
+`pyproject.toml`). Keep `"python"` in the list if you want Python checked.
+Omitting `languages` keeps existing Python-only behavior and baselines.
+
+```toml
+languages = ["python", "typescript", "javascript", "go", "swift", "shell"]
+source-roots = ["src", "scripts"]
+```
+
+Use `languages = ["all"]` to enable every registered file type. The listed
+order breaks ties for shared extensions such as `.m`; `"all"` treats `.m`
+as MATLAB. The same roots and per-hook `exclude` settings apply. Exclude
+generated sources or vendored files that live inside your source roots.
+
+Use a revision that contains this feature. Add `additional_dependencies:
+[".[polyglot]"]` under **each** non-Python-aware hook in your pre-commit
+configuration; pre-commit installs differing dependency sets in separate
+environments. For example:
+
+```yaml
+- id: suppression-ratchet
+  additional_dependencies: [".[polyglot]"]
+```
+
+From the target repository, replace `<rev>` with the same revision and run:
+
+```bash
+uvx --from 'lint-policy[polyglot] @ git+https://github.com/mallochio/lint-policy@<rev>' lintpolicy-baseline --write
+```
+
+Review the new entries. The hook IDs, baseline
+version, section names, and Python keys do not change. Do not delete or
+regenerate an existing baseline just to upgrade a Python-only installation.
+
+See [language coverage](docs/languages.md) for rules, parser costs, and limits.
 
 ## Example: the suppression ratchet
 
@@ -179,6 +218,7 @@ leaves the old one stale.
 
 | Key | Default | Effect |
 |---|---|---|
+| `languages` | `["python"]` | File types to include. Use `["all"]` for all supported types. |
 | `source-roots` | `["src", "scripts"]` | Production roots. |
 | `test-roots` | `["tests"]` | Test roots. |
 | `baseline` | `.lintpolicy-baseline.json` | Baseline file name, relative to the repo root. |

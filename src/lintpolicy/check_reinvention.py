@@ -2,7 +2,7 @@
 
 See ``lintpolicy.reinvention_rules`` for the detected shapes. Algorithm-level
 duplication of an external library cannot be detected syntactically; this
-hook covers the high-frequency idiom shapes and names the replacement.
+hook covers the high-frequency Python idiom shapes and names the replacement.
 """
 
 from __future__ import annotations
@@ -13,21 +13,21 @@ from pathlib import Path
 from lintpolicy.baseline import Baseline, over_budget_keys, verify_counts
 from lintpolicy.config import Config, load_config
 from lintpolicy.discovery import iter_python_files, relative_path
-from lintpolicy.reporting import Finding, Scan, report
 from lintpolicy.reinvention_rules import detect
+from lintpolicy.reporting import Finding, Scan, report
 
 
 def scan(config: Config) -> Scan:
     """Return reinvention findings and per-file counts."""
     findings: list[Finding] = []
     counts: dict[str, int] = {}
-    for path in iter_python_files(config.root, config.reinvention_roots, config.reinvention_exclude):
+    roots = config.python_roots(config.reinvention_roots)
+    for path in iter_python_files(config.root, roots, config.reinvention_exclude):
         relative = relative_path(path, config.root)
         file_findings = check_file(relative, path)
-        if not file_findings:
-            continue
-        findings.extend(file_findings)
-        counts[relative] = len(file_findings)
+        if file_findings:
+            findings.extend(file_findings)
+            counts[relative] = len(file_findings)
     return Scan(tuple(findings), counts)
 
 

@@ -1,40 +1,45 @@
-"""Reject explanatory hash comments in Python sources.
+"""Reject explanatory comments.
 
-Docstrings are not comments. Allowed hash comments are a shebang on line 1,
-a PEP 263 encoding cookie, and tooling directives listed in the configuration.
-A comment that carries prose followed by a directive is reported so the prose
-can be deleted. Findings are never baselined.
+Docstrings are not comments. Allowed Python hash comments are a shebang on
+line 1, a PEP 263 encoding cookie, and tooling directives listed in the
+configuration. A comment that carries prose followed by a directive is
+reported so the prose can be deleted. Other enabled languages follow
+``lintpolicy.polyglot.comments``. Findings are never baselined.
 """
 
 from __future__ import annotations
 
 import re
 import tokenize
-from collections.abc import Sequence
+from collections.abc import Iterator, Sequence
 from io import BytesIO
+from itertools import chain
 from pathlib import Path
 
 from lintpolicy.baseline import Baseline
 from lintpolicy.config import Config, load_config
 from lintpolicy.directives import extract_directive, starts_with_directive
 from lintpolicy.discovery import iter_python_files, relative_path
-from lintpolicy.reporting import Finding, Scan, report
+from lintpolicy.polyglot.comments import comment_findings
+from lintpolicy.polyglot.sources import iter_sources
+from lintpolicy.reporting import Finding, Scan, report, tally
 
 _ENCODING_COOKIE = re.compile(r"^[ \t\f]*#.*?coding[:=][ \t]*[-_.a-zA-Z0-9]+")
 
 
 def scan(config: Config) -> Scan:
     """Return comment findings and per-file counts."""
-    findings: list[Finding] = []
-    counts: dict[str, int] = {}
-    for path in iter_python_files(config.root, config.comment_roots, config.comment_exclude):
+    sources = iter_sources(config, config.comment_roots, config.comment_exclude)
+    others = ((source.relative, list(comment_findings(source, config))) for source in sources)
+    return tally(chain(_python_results(config), others))
+
+
+def _python_results(config: Config) -> Iterator[tuple[str, list[Finding]]]:
+    """Yield comment findings for each Python file."""
+    roots = config.python_roots(config.comment_roots)
+    for path in iter_python_files(config.root, roots, config.comment_exclude):
         relative = relative_path(path, config.root)
-        file_findings = check_file(relative, path, config.comment_allow)
-        if not file_findings:
-            continue
-        findings.extend(file_findings)
-        counts[relative] = len(file_findings)
-    return Scan(tuple(findings), counts)
+        yield relative, check_file(relative, path, config.comment_allow)
 
 
 def check_file(relative: str, path: Path, allow: Sequence[str]) -> list[Finding]:
