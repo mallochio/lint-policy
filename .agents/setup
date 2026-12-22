@@ -1,0 +1,11 @@
+#!/usr/bin/env bash
+# Orb setup: locked Python dependencies, just, and the Git hooks that check commits.
+set -euo pipefail
+cd "$(dirname "$0")/.."
+export PATH="$HOME/.local/bin:$PATH"
+
+command -v uv >/dev/null || curl -LsSf https://astral.sh/uv/install.sh | env UV_NO_MODIFY_PATH=1 sh
+command -v just >/dev/null || uv tool install rust-just
+uv sync --locked --extra polyglot
+# Run outside the virtual environment, as Git does, so commits reuse these hook environments.
+.venv/bin/pre-commit install --install-hooks --hook-type pre-commit --hook-type pre-push
