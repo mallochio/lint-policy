@@ -13,6 +13,14 @@ and receive rules that have a useful counterpart in their syntax.
 | `html`, `css` (including SCSS), `svelte`, `latex` (including BibTeX), `sql` (including PL/pgSQL file extensions), `hcl`, `dockerfile`, `cmake`, `make`, `meson`, `mermaid` | Prose comments where the grammar exposes a comment node. CSS/SCSS also ratchets Stylelint directives. |
 | `cython`, `notebook`, `just`, `fluent`, `lean`, `templates`, `roff`, BibTeX `.bst` files | File length only. These format families have no configured offline grammar or require separate treatment for mixed or embedded content. |
 
+Shell files are found by suffix and also, when they have no suffix, by an
+`sh`, `bash`, or `dash` interpreter on their `#!` line, so Git hooks and
+scripts such as `.agents/setup` are checked. Shell has no doc comment syntax,
+so the comment block that opens a script, directly after any `#!` line, and a
+comment group directly above a function count as its documentation. A blank
+line ends either block; any other comment is prose. Shell does not require
+these docs.
+
 Function length measures the declaration through the end of its body. Leading
 documentation and separate decorators are outside the span. Declaration docs
 use JSDoc, Swift/Dart `///`, Rust doc comments, Kotlin KDoc, C# XML doc comments,
@@ -35,7 +43,11 @@ Use native directive syntax and add the reason, for example:
 - `//nolint:unused // Called by the test harness.`
 - `// swiftlint:disable force_cast - Fixture inputs are typed.`
 - `# shellcheck disable=SC1091 # CI supplies this file.`
+- `// biome-ignore lint/style/useConst: Assigned by the test harness.` (Biome's own reason syntax)
 - `#[expect(dead_code, reason = "Used by downstream macros")]`
+
+Build and editor directives are not prose: Swift's `// swift-tools-version:`
+and LaTeX's `% !TEX` and `% !BIB` magic comments are allowed.
 
 The version 1 baseline records the normalized directive and its occurrence in
 the file; it does not pin line numbers. `comments.directives.<language>` replaces

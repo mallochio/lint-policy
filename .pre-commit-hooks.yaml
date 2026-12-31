@@ -1,3 +1,12 @@
+- id: lint-policy
+  name: lint policy | all checks
+  description: Run all seven checks, for Python and the languages enabled in the config, in one hook.
+  entry: lintpolicy
+  language: python
+  additional_dependencies: [".[polyglot]"]
+  pass_filenames: false
+  always_run: true
+
 - id: no-comments
   name: lint policy | docstrings only, no comments
   description: Reject explanatory hash comments in Python sources.

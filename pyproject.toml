@@ -4,7 +4,7 @@ build-backend = "hatchling.build"
 
 [project]
 name = "lint-policy"
-version = "0.4.4"
+version = "0.5.0"
 description = "Deterministic pre-commit hooks for recurring mistakes in agent-written code."
 readme = "README.md"
 requires-python = ">=3.12"
@@ -24,6 +24,7 @@ lintpolicy-suppressions = "lintpolicy.check_suppressions:main"
 lintpolicy-toplevel = "lintpolicy.check_toplevel:main"
 lintpolicy-reinvention = "lintpolicy.check_reinvention:main"
 lintpolicy-baseline = "lintpolicy.make_baseline:main"
+lintpolicy = "lintpolicy.run_all:main"
 
 [dependency-groups]
 dev = [
@@ -67,7 +68,7 @@ root_package = "lintpolicy"
 name = "Entry points sit above checks, checks sit above shared modules"
 type = "layers"
 layers = [
-    "lintpolicy.make_baseline",
+    "lintpolicy.make_baseline | lintpolicy.run_all",
     "lintpolicy.check_comments | lintpolicy.check_docstrings | lintpolicy.check_limits | lintpolicy.check_reinvention | lintpolicy.check_suppressions | lintpolicy.check_toplevel | lintpolicy.numeric",
     "lintpolicy.polyglot",
     "lintpolicy.baseline | lintpolicy.config | lintpolicy.directives | lintpolicy.discovery | lintpolicy.reinvention_rules | lintpolicy.reporting | lintpolicy.structure",

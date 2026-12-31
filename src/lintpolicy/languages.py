@@ -7,7 +7,7 @@ FILE_TYPES = {
     "javascript": {"javascript": (".js", ".jsx", ".mjs", ".cjs")},
     "go": {"go": (".go",)},
     "swift": {"swift": (".swift",)},
-    "shell": {"bash": (".sh", ".bash", ".bashrc", ".bash_profile", ".profile")},
+    "shell": {"bash": (".sh", ".bash", ".bashrc", ".bash_profile", ".profile", "#!sh", "#!bash", "#!dash")},
     "rust": {"rust": (".rs",)},
     "c": {"c": (".c", ".h")},
     "cpp": {"cpp": (".cpp", ".cc", ".cxx", ".hpp", ".hh", ".hxx", ".ipp", ".inl")},

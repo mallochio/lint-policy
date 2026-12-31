@@ -9,7 +9,7 @@ from importlib import import_module
 from typing import TYPE_CHECKING
 
 from lintpolicy.config import Config
-from lintpolicy.discovery import iter_source_files, relative_path
+from lintpolicy.discovery import iter_source_files, relative_path, shebang_interpreter
 from lintpolicy.languages import FILE_TYPES
 
 if TYPE_CHECKING:
@@ -42,7 +42,10 @@ def _parser(grammar: str) -> Parser:
 
 
 def iter_sources(config: Config, roots: Sequence[str], exclude: Sequence[str]) -> Iterator[Source]:
-    """Yield each enabled non-Python file; first configured language wins ambiguous suffixes."""
+    """Yield each enabled non-Python file; first configured language wins ambiguous suffixes.
+
+    Extensionless files count by the interpreter on their ``#!`` line, such as Git hooks in Bash.
+    """
     files: dict[str, tuple[str, str]] = {}
     for language in config.languages:
         for grammar, names in FILE_TYPES.get(language, {}).items():
@@ -51,7 +54,9 @@ def iter_sources(config: Config, roots: Sequence[str], exclude: Sequence[str]) -
     if not files:
         return
     for path in iter_source_files(config.root, roots, exclude, frozenset(files)):
-        language, grammar = files.get(path.name) or files[path.suffix.lower()]
+        language, grammar = (
+            files.get(path.name) or files.get(path.suffix.lower()) or files[f"#!{shebang_interpreter(path)}"]
+        )
         relative = relative_path(path, config.root)
         raw = path.read_bytes().removeprefix(b"\xef\xbb\xbf").replace(b"\r\n", b"\n")
         yield Source(relative, language, grammar, raw)

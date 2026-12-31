@@ -1,5 +1,5 @@
 - repo: https://github.com/mallochio/lint-policy
-  rev: v0.4.4
+  rev: v0.5.0
   hooks:
     - id: no-comments
     - id: require-docstrings

@@ -24,6 +24,7 @@ fail, and stale entries force the baseline to shrink.
 | `suppression-ratchet` | A new `noqa`, `type: ignore`, `pyright: ignore`, `nosec`, or other configured directive without ` - reason: ...` or without a baseline entry. Baseline entries that no longer match also fail. |
 | `top-level-order` | Imports outside the top import region, and imports inside a function or class. Module-level assignments after the first class or function; assignments inside a `__main__` guard are exempt. |
 | `reinvention-guard` | Hand-rolled counter, `defaultdict`, dict-copy, `tempfile.mktemp`, mean, and retry shapes. The finding names the replacement. |
+| `lint-policy` | Everything above, in one hook. It also installs the parser bundle that other languages need. |
 
 ## Enable other languages
 
@@ -41,20 +42,23 @@ order breaks ties for shared extensions such as `.m`; `"all"` treats `.m`
 as MATLAB. The same roots and per-hook `exclude` settings apply. Exclude
 generated sources or vendored files that live inside your source roots.
 
-Use a revision that contains this feature. Add `additional_dependencies:
-[".[polyglot]"]` under **each** non-Python-aware hook in your pre-commit
-configuration; pre-commit installs differing dependency sets in separate
-environments. For example:
+Then use the single `lint-policy` hook, which runs all seven checks and
+installs the parser bundle itself:
 
 ```yaml
-- id: suppression-ratchet
-  additional_dependencies: [".[polyglot]"]
+- repo: https://github.com/mallochio/lint-policy
+  rev: v0.5.0
+  hooks:
+    - id: lint-policy
 ```
 
-From the target repository, replace `<rev>` with the same revision and run:
+To run only some checks on other languages, list their hook ids instead and
+add `additional_dependencies: [".[polyglot]"]` under each one.
+
+Record existing debt from the target repository:
 
 ```bash
-uvx --from 'lint-policy[polyglot] @ git+https://github.com/mallochio/lint-policy@<rev>' lintpolicy-baseline --write
+uvx --from 'lint-policy[polyglot] @ git+https://github.com/mallochio/lint-policy@v0.5.0' lintpolicy-baseline --write
 ```
 
 Review the new entries. The hook IDs, baseline
@@ -107,7 +111,7 @@ debt that the tree no longer has.
 
 Both presets point at the same hook repository and tag. The only difference is
 the list of hook ids; there is no separate package or extra install step.
-Both blocks and the failure output above were run at `v0.4.4` on Python 3.12.
+Both blocks and the failure output above were run at `v0.5.0` on Python 3.12.
 
 ### Core
 
@@ -115,7 +119,7 @@ Core runs two hooks: the suppression ratchet and the numeric guard.
 
 ```yaml
 - repo: https://github.com/mallochio/lint-policy
-  rev: v0.4.4
+  rev: v0.5.0
   hooks:
     - id: suppression-ratchet
     - id: numeric-guards
@@ -123,11 +127,13 @@ Core runs two hooks: the suppression ratchet and the numeric guard.
 
 ### Omakase
 
-Omakase runs all seven hooks.
+Omakase runs all seven checks. The `lint-policy` hook runs them in one
+process with one line of output; the seven separate ids below do the same
+with a line each.
 
 ```yaml
 - repo: https://github.com/mallochio/lint-policy
-  rev: v0.4.4
+  rev: v0.5.0
   hooks:
     - id: no-comments
     - id: require-docstrings
@@ -169,7 +175,7 @@ default `python3`; if that interpreter is older, set
 4. Record the current tree:
 
    ```bash
-   uvx --from git+https://github.com/mallochio/lint-policy@v0.4.4 lintpolicy-baseline --write
+   uvx --from git+https://github.com/mallochio/lint-policy@v0.5.0 lintpolicy-baseline --write
    ```
 
    The command writes every baselined tool section, including hooks a Core

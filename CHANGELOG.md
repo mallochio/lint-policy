@@ -1,10 +1,23 @@
 # Changelog
 
-## Unreleased
+## 0.5.0
 
-- Added opt-in policies for TypeScript, JavaScript, Go, Swift, Shell, and other
-  source and build formats. The optional parser bundle runs offline; Python
-  defaults and version 1 baselines stay unchanged.
+Other languages are ready to use, with one hook. Python-only projects and
+version 1 baselines behave exactly as in 0.4.4.
+
+- Added opt-in policies for TypeScript, JavaScript, Go, Swift, Shell, LaTeX,
+  and other source and build formats. The optional parser bundle runs offline.
+- Added the `lint-policy` hook, which runs all seven checks in one process and
+  installs the `polyglot` extra itself. The seven separate hook ids are
+  unchanged.
+- Shell files without a suffix, such as Git hooks, are found by the
+  interpreter on their `#!` line.
+- The comment block that opens a shell script, and a comment group directly
+  above a shell function, count as documentation instead of prose.
+- Swift's `// swift-tools-version:` line and LaTeX `% !TEX` and `% !BIB`
+  magic comments are allowed directives.
+- `biome-ignore` suppressions take their reason in Biome's own syntax, after
+  the colon.
 - Relicensed under MIT.
 - Rewrote the README with Core and Omakase presets and a verified
   suppression-ratchet example.

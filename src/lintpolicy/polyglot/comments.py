@@ -84,12 +84,14 @@ ALLOWED = {
     "typescript": SCRIPT_ALLOWED,
     "javascript": SCRIPT_ALLOWED,
     "go": ("go:", "+build", "line "),
-    "swift": ("swiftlint:enable", "swiftformat:enable", "MARK:", "sourcery:"),
+    "swift": ("swiftlint:enable", "swiftformat:enable", "MARK:", "sourcery:", "swift-tools-version:"),
+    "latex": ("!TEX", "!BIB"),
     "shell": ("shellcheck shell=", "shellcheck source=", "shellcheck source-path="),
     "ruby": ("rubocop:enable", "frozen_string_literal:", "encoding:", "coding:"),
     "css": ("stylelint-enable",),
     "dockerfile": ("syntax=", "escape="),
 }
+SHELL_DOC_FOLLOWERS = frozenset({"function_definition"})
 REASONS = {"typescript": (" -- ", " - "), "javascript": (" -- ", " - "), "go": (" // ", " - "), "shell": (" # ", " - ")}
 GO_DOC_FOLLOWERS = frozenset(
     {
@@ -146,6 +148,8 @@ def is_doc(source: Source, node: Node) -> bool:
     text = node_text(node)
     if source.language == "go":
         return not _matches(comment_body(text), ALLOWED["go"] + SUPPRESSIONS["go"]) and _go_doc(source, node)
+    if source.language == "shell":
+        return _shell_header(source, node) or _leading_group(source, node, SHELL_DOC_FOLLOWERS)
     return text != "/**/" and any(
         text.startswith(prefix) and not text.startswith(prefix + prefix[-1])
         for prefix in DOC_PREFIXES.get(source.language, ())
@@ -154,13 +158,24 @@ def is_doc(source: Source, node: Node) -> bool:
 
 def _go_doc(source: Source, node: Node) -> bool:
     """Recognize a standalone comment group directly above a Go declaration."""
+    return _leading_group(source, node, GO_DOC_FOLLOWERS)
+
+
+def _shell_header(source: Source, node: Node) -> bool:
+    """Recognize the comment block that opens a shell script, after any ``#!`` line, as its documentation."""
+    lines = source.raw.split(b"\n")[: node.start_point.row + 1]
+    return all(text.startswith(b"#") for text in lines)
+
+
+def _leading_group(source: Source, node: Node, followers: frozenset[str]) -> bool:
+    """Recognize a standalone comment group directly above a declaration of one of the given types."""
     start = source.raw.rfind(b"\n", 0, node.start_byte) + 1
     if source.raw[start : node.start_byte].strip():
         return False
     following = node.next_named_sibling
     while following is not None and following.start_point.row == node.end_point.row + 1:
         if following.type not in COMMENT_NODES:
-            return following.type in GO_DOC_FOLLOWERS
+            return following.type in followers
         node, following = following, following.next_named_sibling
     return False
 
@@ -194,7 +209,7 @@ def suppressions(source: Source, config: Config) -> Iterator[tuple[str, int, str
     for node in walk_nodes(source.root):
         body = comment_body(node_text(node)) if _is_comment(node) else ""
         if body and _matches(body, prefixes):
-            yield body, line(node), _comment_reason(body, separators), f"'{separators[0]}<why>'"
+            yield body, line(node), *_reason_and_hint(body, separators)
         if source.language == "rust" and _rust_lint_attribute(node):
             yield node_text(node), line(node), _rust_reason(node), '`reason = "<why>"`'
 
@@ -205,6 +220,16 @@ def _comment_reason(body: str, separators: tuple[str, ...]) -> str | None:
         if separator in body:
             return body.split(separator, 1)[1].strip() or None
     return None
+
+
+def _reason_and_hint(body: str, separators: tuple[str, ...]) -> tuple[str | None, str]:
+    """Return a directive's reason and the syntax to suggest when it has none.
+
+    Biome's own syntax carries the reason after the colon, as in ``biome-ignore lint/rule: <why>``.
+    """
+    if body.startswith("biome-ignore"):
+        return body.partition(":")[2].strip() or None, "': <why>'"
+    return _comment_reason(body, separators), f"'{separators[0]}<why>'"
 
 
 def _rust_lint_attribute(node: Node) -> bool:

@@ -89,9 +89,25 @@ def _candidates(base: Path) -> Iterator[Path]:
 
 
 def _is_source(path: Path, file_types: frozenset[str]) -> bool:
-    """Return whether a path is a source file with a wanted suffix or name."""
+    """Return whether a path is a source file with a wanted suffix, name, or ``#!`` interpreter."""
     matches = path.suffix.lower() in file_types or path.name in file_types
+    if not matches and not path.suffix and path.is_file():
+        matches = f"#!{shebang_interpreter(path)}" in file_types
     return matches and path.is_file() and not path.name.endswith(".min.js")
+
+
+def shebang_interpreter(path: Path) -> str:
+    """Return the interpreter a file's ``#!`` line names, such as ``bash`` for ``#!/usr/bin/env bash``."""
+    try:
+        with path.open("rb") as handle:
+            first = handle.readline(256)
+    except OSError:
+        return ""
+    words = first.removeprefix(b"#!").decode("utf-8", "replace").split() if first.startswith(b"#!") else []
+    names = [word.rsplit("/", 1)[-1] for word in words if not word.startswith("-")]
+    if names[:1] == ["env"]:
+        names = names[1:]
+    return names[0] if names else ""
 
 
 def path_matches(relative: str, patterns: Sequence[str]) -> bool:

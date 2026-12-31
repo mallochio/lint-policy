@@ -5,6 +5,7 @@ import pytest
 from lintpolicy import check_comments, check_docstrings, check_limits, check_suppressions, check_toplevel
 from lintpolicy.config import load_config
 from lintpolicy.make_baseline import main as baseline
+from lintpolicy.run_all import main as run_all
 from support import write_config, write_python
 
 pytest.importorskip("tree_sitter_language_pack")
@@ -127,3 +128,65 @@ def test_new_languages_are_opt_in_and_honor_exclusions(tmp_path):
     assert check_comments.scan(load_config(tmp_path)).counts == {"src/a.py": 1}
     write_config(tmp_path, 'languages = ["typescript"]\n[comments]\nexclude = ["**/ignore.ts"]\n')
     assert check_comments.scan(load_config(tmp_path)).counts == {"src/a.ts": 1}
+
+
+def test_extensionless_scripts_count_by_interpreter_and_keep_their_docs(tmp_path):
+    write_config(tmp_path, 'languages = ["shell"]\nsource-roots = [".githooks"]\n')
+    hook = """#!/usr/bin/env bash
+# What the hook does.
+#
+# Why it does it.
+set -e
+# prose in the body
+
+# Prints a greeting.
+greet() {
+    echo hi
+}
+# prose above a command
+echo done
+"""
+    write_python(tmp_path, ".githooks/pre-push", hook)
+    write_python(tmp_path, ".githooks/tool", "#!/usr/bin/python3\n# Python prose\n")
+    write_python(tmp_path, ".githooks/notes", "plain text\n# not a script\n")
+    findings = check_comments.scan(load_config(tmp_path)).findings
+    assert [(f.path, f.line) for f in findings] == [(".githooks/pre-push", 6), (".githooks/pre-push", 12)]
+
+
+def test_a_blank_line_ends_a_shell_script_header(tmp_path):
+    write_config(tmp_path, 'languages = ["shell"]\n')
+    write_python(tmp_path, "src/a.sh", "#!/bin/sh\n# Header.\n\n# Detached prose.\n\nrun() {\n  :\n}\n")
+    assert [f.line for f in check_comments.scan(load_config(tmp_path)).findings] == [4]
+
+
+def test_build_and_editor_directives_are_not_prose(tmp_path):
+    write_config(tmp_path, 'languages = ["swift", "latex"]\n')
+    write_python(tmp_path, "src/Package.swift", "// swift-tools-version: 6.2\nimport PackageDescription\n")
+    write_python(tmp_path, "src/main.tex", "%!TEX program = pdflatex\n% !TeX spellcheck = en_US\n% prose\n\\relax\n")
+    assert [(f.path, f.line) for f in check_comments.scan(load_config(tmp_path)).findings] == [("src/main.tex", 3)]
+
+
+def test_biome_suppressions_take_their_reason_after_the_colon(tmp_path, monkeypatch, capsys):
+    monkeypatch.chdir(tmp_path)
+    write_config(tmp_path, 'languages = ["typescript"]\n')
+    source = "// biome-ignore lint/style/useConst: assigned by the test harness\nlet a = 1;\n"
+    write_python(tmp_path, "src/a.ts", source + "// biome-ignore lint/style/useConst\nlet b = 2;\n")
+    assert check_suppressions.main() == 1
+    output = capsys.readouterr().out
+    assert "src/a.ts:1: new suppression is not registered" in output
+    assert "src/a.ts:3: new suppression needs a reason: add ': <why>'" in output
+
+
+def test_one_hook_runs_every_check_and_fails_when_any_fails(tmp_path, monkeypatch, capsys):
+    monkeypatch.chdir(tmp_path)
+    write_config(tmp_path, 'languages = ["python", "typescript"]\n')
+    write_python(tmp_path, "src/a.py", '"""Module."""\n\nimport os  # noqa: F401\n')
+    write_python(tmp_path, "src/b.ts", "// prose\nexport const b = 1;\n")
+    assert run_all() == 1
+    output = capsys.readouterr()
+    assert "src/b.ts:1: disallowed comment" in output.out
+    assert "src/a.py:3: new suppression needs a reason" in output.out
+    assert "reinvention: ok" in output.out
+    (tmp_path / "src/a.py").write_text('"""Module."""\n')
+    (tmp_path / "src/b.ts").write_text("export const b = 1;\n")
+    assert run_all() == 0
